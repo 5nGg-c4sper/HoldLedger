@@ -1,0 +1,39 @@
+name: Full-stack contention acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-and-k6:
+    name: Compose smoke and 100-VU contention
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the complete stack
+        run: docker compose up --build --detach --wait
+      - name: Verify real dependencies
+        run: curl --fail --silent --show-error http://localhost:8000/health/ready
+      - name: Run 100-VU contention test
+        run: |
+          mkdir -p loadtest/results
+          docker run --rm \
+            --network holdledger_default \
+            -v "$PWD/loadtest:/scripts" \
+            -e BASE_URL=http://api:8000 \
+            grafana/k6:0.57.0 run /scripts/contention.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k6-contention-summary
+          path: loadtest/results/k6-contention-summary.json
+          if-no-files-found: warn
+      - name: Capture service logs
+        if: failure()
+        run: docker compose logs --no-color --tail=250
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes

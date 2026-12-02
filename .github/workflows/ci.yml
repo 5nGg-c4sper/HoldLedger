@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-quality:
+    name: Backend quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.7"
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -m "not integration"
+
+  dependency-integration:
+    name: PostgreSQL / Redis / RabbitMQ integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.4-alpine
+        env:
+          POSTGRES_DB: holdledger
+          POSTGRES_USER: holdledger
+          POSTGRES_PASSWORD: change-me-local-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U holdledger -d holdledger"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      rabbitmq:
+        image: rabbitmq:3.13-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: holdledger
+          RABBITMQ_DEFAULT_PASS: change-me-local-only
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 8s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      HOLDLEDGER_ENV: development
+      HOLDLEDGER_JWT_SECRET: ci-only-jwt-secret-at-least-thirty-two-characters
+      HOLDLEDGER_PAYMENT_WEBHOOK_SECRET: ci-only-payment-webhook-secret
+      HOLDLEDGER_APP_DATABASE_URL: postgresql+psycopg://holdledger_app:change-me-app-local-only@127.0.0.1:5432/holdledger
+      HOLDLEDGER_MIGRATION_DATABASE_URL: postgresql+psycopg://holdledger:change-me-local-only@127.0.0.1:5432/holdledger
+      HOLDLEDGER_TEST_DATABASE_URL: postgresql+psycopg://holdledger_app:change-me-app-local-only@127.0.0.1:5432/holdledger
+      HOLDLEDGER_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+      HOLDLEDGER_TEST_RABBITMQ_URL: amqp://holdledger:change-me-local-only@127.0.0.1:5672/
+      HOLDLEDGER_REDIS_URL: redis://127.0.0.1:6379/0
+      HOLDLEDGER_RABBITMQ_URL: amqp://holdledger:change-me-local-only@127.0.0.1:5672/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.7"
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: uv run alembic upgrade head
+      - run: uv run python -m holdledger.bootstrap.database_roles
+      - run: uv run python -m holdledger.bootstrap.seed
+      - run: uv run pytest -m integration
+
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "11.25.0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - working-directory: frontend
+        run: pnpm typecheck
+      - working-directory: frontend
+        run: pnpm build
+
+  compose:
+    name: Compose and container build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose build api worker outbox-relay frontend
+

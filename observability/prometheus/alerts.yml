@@ -1,0 +1,80 @@
+groups:
+  - name: holdledger-availability
+    rules:
+      - alert: HoldLedgerApiDown
+        expr: up{job="holdledger-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HoldLedger API target is down"
+          description: "Prometheus has failed to scrape the API for more than one minute."
+
+      - alert: HoldLedgerOutboxRelayStale
+        expr: |
+          time() - max(
+            holdledger_outbox_relay_last_success_timestamp_seconds{job="holdledger-outbox-relay"}
+          ) > 30
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Outbox relay metrics are stale"
+          description: "The relay has not refreshed Outbox state for more than 30 seconds."
+
+  - name: holdledger-transactions
+    rules:
+      - alert: HoldLedgerHttp5xxRateHigh
+        expr: |
+          sum(rate(holdledger_http_requests_total{status=~"5.."}[5m]))
+          / clamp_min(sum(rate(holdledger_http_requests_total[5m])), 0.001)
+          > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP 5xx rate above 5%"
+          description: "More than 5% of HTTP responses have failed with a server error."
+
+      - alert: HoldLedgerInventoryConflictsElevated
+        expr: sum(rate(holdledger_inventory_conflicts_total[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Inventory conflict rate is elevated"
+          description: "More than five reservation conflicts per second have persisted."
+
+  - name: holdledger-reliability
+    rules:
+      - alert: HoldLedgerOutboxBacklogHigh
+        expr: |
+          sum(holdledger_outbox_events{status=~"PENDING|PROCESSING|FAILED"}) > 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Transactional Outbox backlog is high"
+          description: "More than 50 events remain unpublished for five minutes."
+
+      - alert: HoldLedgerOutboxOldestEventStale
+        expr: holdledger_outbox_oldest_unpublished_age_seconds > 120
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "An Outbox event has been unpublished for too long"
+          description: "The oldest non-published event is more than two minutes old."
+
+      - alert: HoldLedgerConsumerFailures
+        expr: |
+          sum by (consumer) (
+            increase(holdledger_consumer_failures_total{disposition="exhausted"}[5m])
+          ) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A consumer exhausted its retries"
+          description: "At least one message entered the dead-letter path in the last five minutes."
+

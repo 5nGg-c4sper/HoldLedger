@@ -1,0 +1,304 @@
+name: holdledger
+
+services:
+  postgres:
+    image: postgres:16.4-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-holdledger}
+      POSTGRES_USER: ${POSTGRES_USER:-holdledger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-holdledger}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-change-me-local-only}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 8s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment: &application-env
+      HOLDLEDGER_ENV: ${HOLDLEDGER_ENV:-development}
+      HOLDLEDGER_LOG_LEVEL: ${HOLDLEDGER_LOG_LEVEL:-INFO}
+      HOLDLEDGER_APP_DATABASE_URL: ${HOLDLEDGER_APP_DATABASE_URL:-postgresql+psycopg://holdledger_app:change-me-app-local-only@postgres:5432/holdledger}
+      HOLDLEDGER_MIGRATION_DATABASE_URL: ${HOLDLEDGER_MIGRATION_DATABASE_URL:-postgresql+psycopg://holdledger:change-me-local-only@postgres:5432/holdledger}
+      HOLDLEDGER_DB_APP_PASSWORD: ${HOLDLEDGER_DB_APP_PASSWORD:-change-me-app-local-only}
+      HOLDLEDGER_REDIS_URL: ${HOLDLEDGER_REDIS_URL:-redis://redis:6379/0}
+      HOLDLEDGER_RABBITMQ_URL: ${HOLDLEDGER_RABBITMQ_URL:-amqp://holdledger:change-me-local-only@rabbitmq:5672/}
+      HOLDLEDGER_JWT_SECRET: ${HOLDLEDGER_JWT_SECRET:-local-development-only-change-this-secret}
+      HOLDLEDGER_SECURE_COOKIES: ${HOLDLEDGER_SECURE_COOKIES:-false}
+      HOLDLEDGER_ORDER_HOLD_MINUTES: ${HOLDLEDGER_ORDER_HOLD_MINUTES:-15}
+      HOLDLEDGER_ORDER_EXPIRY_BATCH_SIZE: ${HOLDLEDGER_ORDER_EXPIRY_BATCH_SIZE:-100}
+      HOLDLEDGER_PAYMENT_WEBHOOK_SECRET: ${HOLDLEDGER_PAYMENT_WEBHOOK_SECRET:-local-payment-webhook-secret-change-me}
+      HOLDLEDGER_PAYMENT_SIMULATOR_ENABLED: ${HOLDLEDGER_PAYMENT_SIMULATOR_ENABLED:-true}
+      HOLDLEDGER_BOOTSTRAP_TENANT_NAME: ${HOLDLEDGER_BOOTSTRAP_TENANT_NAME:-HoldLedger Demo}
+      HOLDLEDGER_BOOTSTRAP_TENANT_SLUG: ${HOLDLEDGER_BOOTSTRAP_TENANT_SLUG:-demo}
+      HOLDLEDGER_BOOTSTRAP_ORGANIZATION_NAME: ${HOLDLEDGER_BOOTSTRAP_ORGANIZATION_NAME:-Headquarters}
+      HOLDLEDGER_BOOTSTRAP_ORGANIZATION_SLUG: ${HOLDLEDGER_BOOTSTRAP_ORGANIZATION_SLUG:-hq}
+      HOLDLEDGER_BOOTSTRAP_ADMIN_EMAIL: ${HOLDLEDGER_BOOTSTRAP_ADMIN_EMAIL:-admin@example.com}
+      HOLDLEDGER_BOOTSTRAP_ADMIN_PASSWORD: ${HOLDLEDGER_BOOTSTRAP_ADMIN_PASSWORD:-ChangeMe-Local-123!}
+      HOLDLEDGER_BOOTSTRAP_ADMIN_NAME: ${HOLDLEDGER_BOOTSTRAP_ADMIN_NAME:-Demo Administrator}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  seed:
+    build: .
+    command: ["python", "-m", "holdledger.bootstrap.seed"]
+    environment: *application-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      database-roles:
+        condition: service_completed_successfully
+    restart: "no"
+
+  database-roles:
+    build: .
+    command: ["python", "-m", "holdledger.bootstrap.database_roles"]
+    environment: *application-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  api:
+    build: .
+    command:
+      [
+        "uvicorn",
+        "holdledger.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--proxy-headers",
+      ]
+    environment: *application-env
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      database-roles:
+        condition: service_completed_successfully
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command:
+      [
+        "python",
+        "-m",
+        "holdledger.infrastructure.messaging.worker",
+        "--loglevel=INFO",
+        "--concurrency=2",
+        "--queues=holdledger.default,holdledger.notifications,holdledger.refunds",
+      ]
+    environment:
+      <<: *application-env
+      HOLDLEDGER_METRICS_PORT: 9101
+      PROMETHEUS_MULTIPROC_DIR: /tmp/holdledger-prometheus
+    ports:
+      - "${WORKER_METRICS_PORT:-9101}:9101"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      database-roles:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:9101/metrics', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  beat:
+    build: .
+    command:
+      [
+        "celery",
+        "-A",
+        "holdledger.infrastructure.messaging.celery_app:celery_app",
+        "beat",
+        "--loglevel=INFO",
+        "--schedule=/tmp/celerybeat-schedule",
+      ]
+    environment: *application-env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      database-roles:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  outbox-relay:
+    build: .
+    command: ["python", "-m", "holdledger.infrastructure.messaging.outbox_relay"]
+    environment:
+      <<: *application-env
+      HOLDLEDGER_OUTBOX_METRICS_PORT: 9102
+    ports:
+      - "${RELAY_METRICS_PORT:-9102}:9102"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      database-roles:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:9102/metrics', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      [
+        "--config.file=/etc/prometheus/prometheus.yml",
+        "--storage.tsdb.path=/prometheus",
+        "--web.enable-lifecycle",
+      ]
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      api:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+      outbox-relay:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--quiet",
+          "--tries=1",
+          "--spider",
+          "http://localhost:9090/-/ready",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.0.2
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-holdledger-local-only}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/holdledger-overview.json
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  rabbitmq-data:
+  prometheus-data:
+  grafana-data:
+
