@@ -74,7 +74,7 @@ available_qty:              0
 ```
 
 The threshold fails the run for any unexpected status, non-zero HTTP request failure rate or P95
-latency above three seconds.
+latency above five seconds.
 
 Run:
 

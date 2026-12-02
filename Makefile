@@ -57,7 +57,8 @@ test-integration:
 
 loadtest:
 	mkdir -p loadtest/results
-	docker run --rm --network holdledger_default -v "$(CURDIR)/loadtest:/scripts" \
+	docker run --rm --network holdledger_default --user "$$(id -u):$$(id -g)" \
+		-v "$(CURDIR)/loadtest:/scripts" \
 		-e BASE_URL=http://api:8000 grafana/k6:0.57.0 run /scripts/contention.js
 
 lint:

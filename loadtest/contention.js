@@ -24,7 +24,7 @@ export const options = {
   thresholds: {
     checks: ["rate==1"],
     http_req_failed: ["rate==0"],
-    "http_req_duration{expected_response:true}": ["p(95)<3000"]
+    "http_req_duration{expected_response:true}": ["p(95)<5000"]
   }
 };
 

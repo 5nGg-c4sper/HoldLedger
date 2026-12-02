@@ -22,6 +22,7 @@ jobs:
           mkdir -p loadtest/results
           docker run --rm \
             --network holdledger_default \
+            --user "$(id -u):$(id -g)" \
             -v "$PWD/loadtest:/scripts" \
             -e BASE_URL=http://api:8000 \
             grafana/k6:0.57.0 run /scripts/contention.js
