@@ -43,5 +43,5 @@
 - [ ] Version `1.0.1` is tagged after reviewing the diff.
 - [ ] Release notes summarize transaction, reliability and observability guarantees.
 
-This project is a technical implementation and has not been production-hardened for real payments
-or regulatory ticketing requirements.
+This project has not been production-hardened for real payments or regulatory ticketing
+requirements.

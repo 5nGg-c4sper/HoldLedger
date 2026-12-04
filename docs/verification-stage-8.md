@@ -86,7 +86,7 @@ The documentation index is [docs/README.md](README.md). It links:
 
 ## Release boundary
 
-This is a local-demo system. It intentionally does not connect to a real payment
-provider or accept card/bank data. Production deployment still requires secret rotation, HTTPS,
-ingress restrictions for management/metrics endpoints, backup tests, retention policies and
-capacity validation. The release checklist records those requirements.
+This is a local-demo system. It intentionally does not connect to a real payment provider or accept
+card/bank data. Production deployment still requires secret rotation, HTTPS, ingress restrictions
+for management/metrics endpoints, backup tests, retention policies and capacity validation. The
+release checklist records those requirements.

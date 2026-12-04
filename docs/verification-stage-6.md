@@ -103,4 +103,4 @@ This proves the Trace ID survives the HTTP-to-PostgreSQL-to-RabbitMQ-to-Celery b
 ## Stage boundary
 
 Stage 6 provides metrics, dashboards, alert rules and trace-linked structured logs. Formal k6 or
-Locust load results, CI and final release documentation remain stages 7–8.
+Formal contention load results, CI and final release documentation remain stages 7–8.
