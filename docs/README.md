@@ -24,6 +24,7 @@
 6. [Metrics, logs, traces and alerts](verification-stage-6.md)
 7. [Test matrix and 100-VU contention](verification-stage-7.md)
 8. [Release documentation, CI and demo acceptance](verification-stage-8.md)
+- [1.0.1 login proxy hotfix](verification-hotfix-1.0.1.md)
 
 ## Core guarantees
 

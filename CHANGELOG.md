@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1 - 2026-12-04
+
+### Fixed
+
+- The frontend proxy now resolves the API container through Docker DNS on every refresh cycle
+  instead of caching the IP address from its original startup. Recreating the API no longer leaves
+  the management console returning HTTP 502 until the frontend is restarted.
+
 ## 1.0.0 - 2026-12-02
 
 Initial stable release.

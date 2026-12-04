@@ -38,7 +38,7 @@ export function Overview({ healthState, checks, lastChecked, onRefresh }: Overvi
               查看 API 文档
               <Icon name="arrow" />
             </a>
-            <span>当前版本：1.0.0</span>
+            <span>当前版本：1.0.1</span>
           </div>
         </div>
 
@@ -79,7 +79,7 @@ export function Overview({ healthState, checks, lastChecked, onRefresh }: Overvi
         <div className="section-heading">
           <div>
             <p className="section-index">02 / FOUNDATION</p>
-            <h2 id="foundation-title">v1.0 交付基线</h2>
+            <h2 id="foundation-title">v1.0.1 交付基线</h2>
           </div>
           <span className="checked-time">最近检查 {lastChecked || "尚未完成"}</span>
         </div>
@@ -109,7 +109,7 @@ export function Overview({ healthState, checks, lastChecked, onRefresh }: Overvi
       </section>
 
       <footer>
-        <span>HoldLedger v1.0.0</span>
+        <span>HoldLedger v1.0.1</span>
         <span>Python 3.12 · FastAPI · React</span>
       </footer>
     </div>

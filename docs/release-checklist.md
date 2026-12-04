@@ -40,7 +40,7 @@
 
 - [ ] CI is green on the release commit.
 - [ ] Full-stack acceptance workflow is green.
-- [ ] Version `1.0.0` is tagged after reviewing the diff.
+- [ ] Version `1.0.1` is tagged after reviewing the diff.
 - [ ] Release notes summarize transaction, reliability and observability guarantees.
 
 This project is a technical implementation and has not been production-hardened for real payments

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     app_name: str = "HoldLedger API"
     app_env: str = Field(default="development", validation_alias="HOLDLEDGER_ENV")
-    app_version: str = "1.0.0"
+    app_version: str = "1.0.1"
     api_prefix: str = "/api/v1"
     log_level: str = "INFO"
     cors_origins_raw: str = Field(

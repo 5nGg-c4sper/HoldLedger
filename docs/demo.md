@@ -62,7 +62,7 @@ curl http://localhost:8000/api/v1/system/info
 curl http://localhost:8000/metrics
 ```
 
-Expected system version is `1.0.0` and implemented stage is `8`.
+Expected system version is `1.0.1` and implemented stage is `8`.
 
 ## Safety boundary
 
